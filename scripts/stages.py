@@ -437,6 +437,8 @@ class BDTTraining(Stage):
         bdt_optimize_hyperparameters = self.config.get('Simulation', 'bdt_training', 'optimize_hyperparameters')
         bdt_optimize_hyperparameters_random_state = self.config.get('Simulation', 'bdt_training', 'optimize_hyperparameters_random_state')
         bdt_hyperparameters = self.config.get('Simulation', 'bdt_training', 'bdt_hyperparameters')
+        # Global run seed, used for the train/test split and the estimator (reproducibility)
+        random_seed = self.config.get('Simulation', 'random_seed', default=None)
         # TODO: hack to get the SN channels
         sn_channels = self.config.get("Simulation", "load_events", "sn_channels")
         # -----------------------------------------------
@@ -466,7 +468,8 @@ class BDTTraining(Stage):
 
             hist_boosted_tree, test_features, test_targets, test_score, train_features, train_targets, train_score =\
                 classifier.hist_gradient_boosted_tree(features_bdt, targets_bdt, n_estimators=200,
-                optimize_hyperparameters=bdt_optimize_hyperparameters, random_state=bdt_optimize_hyperparameters_random_state,
+                optimize_hyperparameters=bdt_optimize_hyperparameters, random_state=random_seed,
+                search_random_state=bdt_optimize_hyperparameters_random_state,
                 hyperparameters=bdt_hyperparameters)
             
         # Set the output data
@@ -487,6 +490,7 @@ class BDTTraining(Stage):
             'bdt_hyperparameters': hist_boosted_tree.get_params(),
             'optimize_hyperparameters': bdt_optimize_hyperparameters,
             'optimize_hyperparameters_random_state': bdt_optimize_hyperparameters_random_state,
+            'random_seed': random_seed,
             'timestamp': f'{datetime.now()}'
         }
 
@@ -930,6 +934,8 @@ class TriggerEfficiency(Stage):
         error_info = self.config.get('Simulation', 'trigger_efficiency', 'error_info')
         statistical_info = self.config.get('Simulation', 'trigger_efficiency', 'statistical_info')
         number_of_tests = self.config.get('Simulation', 'trigger_efficiency', 'number_of_tests')
+        # Global run seed, used to seed the background-variation sampler
+        random_seed = self.config.get('Simulation', 'random_seed', default=None)
 
         histogram_variable = statistical_info['histogram_variable']
         if histogram_variable == 'bdt_output' and not use_classifier:
@@ -997,7 +1003,8 @@ class TriggerEfficiency(Stage):
         expected_bg_histogram_variations = None
         use_bg_variations = statistical_info["use_bg_variations"]
         if use_bg_variations is not False:
-            expected_bg_histogram_variations = expected_bg_histogram.generate_variations(n_variations=use_bg_variations)
+            expected_bg_histogram_variations = expected_bg_histogram.generate_variations(
+                n_variations=use_bg_variations, random_seed=random_seed)
 
             # plt.figure()
             # sns.boxplot(data=expected_bg_histogram_variations)

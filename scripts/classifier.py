@@ -101,22 +101,25 @@ def gradient_boosted_tree(features, targets, n_estimators=200, max_depth=2, thre
     return boosted_tree, test_features, test_targets, train_features, train_targets
 
 
-def hist_gradient_boosted_tree(features, targets, n_estimators=200, 
+def hist_gradient_boosted_tree(features, targets, n_estimators=200,
                                optimize_hyperparameters=False, random_state=None,
-                               hyperparameters=None):
-    
+                               hyperparameters=None, search_random_state=None):
+    # random_state seeds the train/test split and the estimator (run-level reproducibility).
+    # search_random_state seeds the hyperparameter search only.
+
     if optimize_hyperparameters is True and hyperparameters is not None:
         raise ValueError("Only one of optimize_hyperparameters and hyperparameters should be set")
 
     train_features, test_features, train_targets, test_targets =\
-                    train_test_split(features, targets, test_size=0.1, shuffle=True, stratify=targets)
-    
+                    train_test_split(features, targets, test_size=0.1, shuffle=True, stratify=targets,
+                                     random_state=random_state)
+
     # TODO: The test size should be adapted so the number of test samples is never too small
 
     # Optimize hyperparameters
     if optimize_hyperparameters:
         # TODO: Re-include l2_regularization in the parameter grid?
-        base_estimator = HistGradientBoostingClassifier()
+        base_estimator = HistGradientBoostingClassifier(random_state=random_state)
         param_grid = {'learning_rate': loguniform(1e-4, 2e-1),
                     'max_iter': randint(50, 2000),
                     'max_leaf_nodes': randint(16, 64),
@@ -128,21 +131,24 @@ def hist_gradient_boosted_tree(features, targets, n_estimators=200,
                     # 'class_weight': ['balanced', None],
 
         search = HalvingRandomSearchCV(
-            base_estimator, param_grid, cv=3, verbose=1, 
-            n_jobs=-1, scoring='balanced_accuracy', random_state=random_state,
+            base_estimator, param_grid, cv=3, verbose=1,
+            n_jobs=-1, scoring='balanced_accuracy', random_state=search_random_state,
             ).fit(train_features, train_targets)
 
         logging.info(f"Best score: {search.best_score_}")
         logging.info(f"Best parameters:")
         logging.info(search.best_params_)
-                  
+
         hist_boosted_tree = search.best_estimator_
     elif hyperparameters is not None:
+        # A random_state in the user-supplied hyperparameters takes precedence.
+        hyperparameters = {"random_state": random_state, **hyperparameters}
         hist_boosted_tree = HistGradientBoostingClassifier(**hyperparameters
             ).fit(train_features, train_targets)
     else:
         hist_boosted_tree = HistGradientBoostingClassifier(
-            learning_rate=0.05, max_iter=n_estimators, class_weight='balanced'
+            learning_rate=0.05, max_iter=n_estimators, class_weight='balanced',
+            random_state=random_state
             ).fit(train_features, train_targets)
 
     # Print the score of the best estimator

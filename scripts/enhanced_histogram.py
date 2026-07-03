@@ -366,7 +366,7 @@ class EnhancedHistogram:
         variations = np.zeros((n_variations, len(self.bunched_values)))
 
         for i, val in enumerate(original_bunched_values):
-            variations[:, i] = gamma.rvs(val + alpha_delta, scale=1/beta, size=n_variations)
+            variations[:, i] = gamma.rvs(val + alpha_delta, scale=1/beta, size=n_variations, random_state=rng)
         
         # Normalize the variations
         variations *= self.multiplier

@@ -340,6 +340,16 @@ def main():
         config.set_value("Output", "output_info_file", value=os.path.abspath(args.info_output))
         logging.info(f"Output info file read from command line: {args.info_output}")
 
+    # Seed the global RNG for reproducible runs (null -> nondeterministic).
+    # This covers everything that draws from numpy's global RNG (the data-loading
+    # shuffle, the pseudo-burst Poisson/choice sampling, and any sklearn estimator
+    # left at random_state=None). The BDT split/estimator and the background-variation
+    # sampler are seeded explicitly downstream from this same value.
+    random_seed = config.get("Simulation", "random_seed", default=None)
+    if random_seed is not None:
+        np.random.seed(random_seed)
+        logging.info(f"Random seed set to {random_seed}")
+
     # Get the list of stages to run and create the stage manager
     stage_names_list = config.get("Stages")
     verbosity_level = config.get("Output", "verbosity")

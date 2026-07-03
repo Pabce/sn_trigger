@@ -40,6 +40,14 @@ DataFormat:
 
 
 Simulation:
+
+  # Global random seed for reproducible runs.
+  # null -> nondeterministic (each run differs within its statistical spread).
+  # An integer seeds the global RNG (data shuffle, pseudo-burst sampling) and is
+  # threaded into the BDT split/estimator and the background-variation sampler.
+  # Reproducibility is guaranteed only for a fixed set of input files.
+  random_seed: null
+
   # Stage load_events
   load_events:
     sim_mode: xe # 'xe' or 'aronly'

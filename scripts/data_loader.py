@@ -542,7 +542,10 @@ class DataLoader:
                         repeat(sn_event)
                     )
 
-                    imap_results = pool.imap_unordered(self.wrapped_load_hit_and_neutrino_info, args)
+                    # Use ordered imap (not imap_unordered) so the loaded results follow the
+                    # input file order regardless of completion timing. This makes the downstream
+                    # (seeded) shuffle and train/efficiency split reproducible.
+                    imap_results = pool.imap(self.wrapped_load_hit_and_neutrino_info, args)
 
                     for result in imap_results:
                         results.append(result)
