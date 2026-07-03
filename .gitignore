@@ -14,5 +14,6 @@ __pycache__
 snowglobes
 local_saves
 *.ipynb
-install-tl-*docs/technote/
+install-tl-*
+docs/technote/
 docs/references/
