@@ -164,7 +164,7 @@ class DataLoader:
     def load_all_backgrounds_chunky_type_separated(self, limit=1, offset=0, load_data_in_parallel=True):
         # Config reads ----
         detector_type = self.config.get("Detector", "type")
-        bg_data_dir = self.config.get("Simulation", "load_events", "bg_data_dir")
+        bg_data_dir = self.config.resolve_path(self.config.get("Simulation", "load_events", "bg_data_dir"))
         sim_mode = self.config.get('Simulation', 'load_events', 'sim_mode')
         bg_types = self.config.get("Backgrounds")
         bg_sample_number_per_file = self.config.get("DataFormat", "bg_sample_number_per_file")
@@ -316,6 +316,10 @@ class DataLoader:
         sn_channels = self.config.get("Simulation", "load_events", "sn_channels")
 
         sn_data_dir = self.config.get("Simulation", "load_events", "sn_data_dir")
+        if isinstance(sn_data_dir, list):
+            sn_data_dir = [self.config.resolve_path(path) for path in sn_data_dir]
+        else:
+            sn_data_dir = [self.config.resolve_path(sn_data_dir)]
         sim_mode = self.config.get('Simulation', 'load_events', 'sim_mode')
         startswith = self.config.get("Simulation", "load_events", "sn_hit_file_start_pattern")
         endswith = self.config.get("Simulation", "load_events", "sn_hit_file_end_pattern")
@@ -401,12 +405,16 @@ class DataLoader:
         info_file_names = []
         photon_file_names = []
 
+        data_dir = self.config.resolve_path(data_dir)
+        if not os.path.isdir(data_dir):
+            raise FileNotFoundError(f"{data_type_str} directory does not exist: {data_dir}")
+
         processed_files = 0
 
         status_fstring = f'[bold green] Verifying {data_type_str}.'
         with gui.live_progress(console=console, status_fstring=status_fstring) as (progress, live, group):
             task = progress.add_task(f'[cyan]Finding {data_type_str} files and verifying integrity...', total=limit)
-            for filename in os.listdir(data_dir):
+            for filename in sorted(os.listdir(data_dir)):
                 filename = os.fsdecode(filename)
 
                 if not (filename.startswith(startswith) and filename.endswith(endswith)):
@@ -419,7 +427,7 @@ class DataLoader:
                 self.log.debug(f"Validating file: {filename}")
 
                 # Check if hit file contains required tree
-                reco_filename = data_dir + filename
+                reco_filename = os.path.join(data_dir, filename)
                 try:
                     with uproot.open(reco_filename) as uproot_file:
                         uproot_ophit = uproot_file["opflashana/PerOpHitTree"]
@@ -429,7 +437,7 @@ class DataLoader:
 
                 # Check if corresponding *ana file exists (if required)
                 if info_endswith:
-                    info_filename = data_dir + filename.replace(endswith, info_endswith)
+                    info_filename = os.path.join(data_dir, filename.replace(endswith, info_endswith))
                     if not os.path.isfile(info_filename):
                         self.log.warning(f"No corresponding *ana file for {filename}. Skipping.")
                         continue
@@ -564,6 +572,9 @@ class DataLoader:
         sn_total_info = []
         sn_total_info_per_event = []
         total_photons_per_channel = []
+
+        if not results:
+            raise ValueError("No valid input files were processed; cannot accumulate results.")
 
         for result in results:
             (
@@ -746,8 +757,10 @@ class DataLoader:
     # TIME PROFILE IS IN MS!!!!
     def load_time_profile(self):
         data_dir = self.config.get("DataFormat", "aux_data_dir")
-        uproot_time_profile = uproot.open(data_dir + "TimeProfile.root")["h_MarlTime"]
-        uproot_time_profile_zoomed = uproot.open(data_dir + "TimeProfile.root")["h_MarlTimeZoom"]
+        data_dir = self.config.resolve_path(data_dir)
+        time_profile_file = os.path.join(data_dir, "TimeProfile.root")
+        uproot_time_profile = uproot.open(time_profile_file)["h_MarlTime"]
+        uproot_time_profile_zoomed = uproot.open(time_profile_file)["h_MarlTimeZoom"]
         time_profile = uproot_time_profile.to_numpy()
         time_profile_zoomed = uproot_time_profile_zoomed.to_numpy()
 
@@ -770,7 +783,7 @@ class DataLoader:
         # plt.yscale('log')
         # plt.show()
 
-        self.log.info(f"SN time profile loaded from {data_dir}TimeProfile.root")
+        self.log.info(f"SN time profile loaded from {time_profile_file}")
 
         return time_profile[1][:], time_profile[0][:]
 

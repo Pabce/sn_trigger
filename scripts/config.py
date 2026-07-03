@@ -13,6 +13,10 @@ import argparse
 import logging
 import mergedeep
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
+_MISSING = object()
+
 class Configurator:
     DEFAULT_CONFIG_FILE_VD = "../configs/default_config_vd.yaml"
     DEFAULT_CONFIG_FILE_HD = "../configs/default_config_hd.yaml"
@@ -20,6 +24,11 @@ class Configurator:
     def __init__(self, config_path="../nope.yaml", default_config_path=None, logging_level=logging.INFO):
         self.log = logging.getLogger(self.__class__.__name__)
         self.log.setLevel(logging_level)
+
+        config_path = self._resolve_existing_path(config_path, [os.getcwd(), SCRIPT_DIR, REPO_ROOT])
+        default_config_path = self._resolve_existing_path(default_config_path, [os.getcwd(), SCRIPT_DIR, REPO_ROOT])
+        self.config_path = config_path
+        self.default_config_path = default_config_path
         
         # Load the active config file AND the default config file, 
         # which is used to fill in missing values
@@ -36,25 +45,54 @@ class Configurator:
         self.load_coodinates()
 
     # Constructor for when the config file is grabbed from the command line
+    @staticmethod
+    def _resolve_existing_path(path, base_dirs):
+        if path in (None, "None"):
+            return None
+        if os.path.isabs(path):
+            return path
+
+        candidates = [os.path.normpath(os.path.join(base_dir, path)) for base_dir in base_dirs]
+        for candidate in candidates:
+            if os.path.exists(candidate):
+                return candidate
+        return candidates[0]
+
+    def resolve_path(self, path):
+        """Resolve repo-local paths from YAML using the original scripts/ working-directory convention."""
+        if path in (None, "None"):
+            return None
+        if not isinstance(path, str) or os.path.isabs(path):
+            return path
+        return os.path.normpath(os.path.join(SCRIPT_DIR, path))
+
+    def resolve_path_value(self, value):
+        if isinstance(value, dict):
+            return {key: self.resolve_path(path) for key, path in value.items()}
+        return self.resolve_path(value)
+
     @classmethod
     def from_file(cls, config_path, logging_level=logging.INFO):
-        # Get the absolute path of the config file, if it is not already
-        if not os.path.isabs(config_path):
-            config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), config_path)
+        # Accept both repo-root paths (configs/foo.yaml) and legacy scripts/ paths
+        # (../configs/foo.yaml).
+        config_path = cls._resolve_existing_path(config_path, [os.getcwd(), SCRIPT_DIR, REPO_ROOT])
 
         # Get the default config file from the active config file
         with open(config_path, 'r') as file:
             temp_yaml_dict = yaml.safe_load(file)
 
             # If the default config file is None, use the active config file as the default
-            if temp_yaml_dict["DEFAULT_CONFIG_FILE"] is None:
+            if temp_yaml_dict["DEFAULT_CONFIG_FILE"] in (None, "None"):
                 default_config_path = config_path
             else:
                 default_config_path = temp_yaml_dict["DEFAULT_CONFIG_FILE"]
         
-        # Get the absolute path of the default config file, if it is not already
-        if not os.path.isabs(default_config_path):
-            default_config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), default_config_path)
+        # Resolve inheritance relative to the active config first, then fall back
+        # to the historical scripts/ base for old configs.
+        default_config_path = cls._resolve_existing_path(
+            default_config_path,
+            [os.path.dirname(config_path), os.getcwd(), SCRIPT_DIR, REPO_ROOT],
+        )
 
         return cls(config_path=config_path, default_config_path=default_config_path, logging_level=logging_level)
     
@@ -62,9 +100,9 @@ class Configurator:
     @classmethod
     def detector_default(cls, detector_type, logging_level=logging.INFO):
         if detector_type == "VD":
-            return cls(config_path=cls.DEFAULT_CONFIG_FILE_VD, default_config_path=cls.DEFAULT_CONFIG_FILE_VD, logging_level=logging_level)
+            return cls.from_file(cls.DEFAULT_CONFIG_FILE_VD, logging_level=logging_level)
         elif detector_type == "HD":
-            return cls(config_path=cls.DEFAULT_CONFIG_FILE_HD, default_config_path=cls.DEFAULT_CONFIG_FILE_HD, logging_level=logging_level)
+            return cls.from_file(cls.DEFAULT_CONFIG_FILE_HD, logging_level=logging_level)
         else:
             raise ValueError("Invalid detector type")
 
@@ -75,7 +113,7 @@ class Configurator:
 
         return merged_dict
 
-    def get(self, *keys, default=None):
+    def get(self, *keys, default=_MISSING):
         # Get the value from the active config file if it exists, 
         # otherwise get it from the default config file
         value = self.yaml_dict
@@ -91,6 +129,8 @@ class Configurator:
                 if key in value:
                     value = value[key]
                 else:
+                    if default is not _MISSING:
+                        return default
                     raise KeyError(f"Configuration value {keys} not found in active or default config file")
         return value
     
@@ -142,8 +182,7 @@ class Configurator:
             file = self.get("DataFormat", "aux_coordinate_dir") + "pdpos_hd1x2x6.dat"
 
         # Make path absolute if it is not already
-        if not os.path.isabs(file):
-            file = os.path.join(os.path.dirname(os.path.abspath(__file__)), file)
+        file = self.resolve_path(file)
 
         coords = np.genfromtxt(file, skip_header=1, skip_footer=2)
         self.log.info(f"Loaded detector coordinates from file: {file}")
@@ -160,8 +199,7 @@ class Configurator:
         geometry_version = self.get("Detector", "geometry_version")
 
         # Make path absolute if it is not already
-        if not os.path.isabs(file_dir):
-            file_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), file_dir)
+        file_dir = self.resolve_path(file_dir)
 
         # TODO: switch from pickle to text file, make function to create these accessible
         with open("{}/op_distance_array_{}_{}".format(file_dir, detector, geometry_version), "rb") as f:
@@ -187,4 +225,3 @@ if __name__ == "__main__":
     print(config_instance.get("Detector", "geometry_version"))
     print(config_instance.get("Simulation", "fake_trigger_rate"))
     print(config_instance.get("Simulation", "chipmunk"))
-    

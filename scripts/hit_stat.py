@@ -6,6 +6,7 @@ hit_stat.py
 import gui
 from gui import console
 
+import os
 import sys
 import logging
 from datetime import datetime
@@ -41,13 +42,24 @@ import stages
 from stage_manager import StageManager
 from utils import NpEncoder
 from argument_parser import parse_arguments
+from config_check import run_config_checks
 
 import cProfile
 import pstats
 
 
 def start_from_bdt():
-    # TODO: This is a temporary function to start from a pre-trained BDT
+    """Archived thesis-era exploratory resume path.
+
+    This function is intentionally not wired to the CLI. It references old saved
+    pickle layouts and hard-coded statistical settings, so it must be audited
+    against historical result artifacts before being used again.
+    """
+    raise NotImplementedError(
+        "start_from_bdt() is an archived exploratory path and is not currently runnable."
+    )
+
+    # TODO: This was a temporary function to start from a pre-trained BDT.
 
     # Read configuration file from the command line
     # Create the configuration object, including the "loaded" parameters
@@ -307,58 +319,64 @@ def start_from_bdt():
 
 
 def main():
+    # Read the command line for the configuration file, and possibly the input and output files.
+    args = parse_arguments()
+
     console.log('--- START ---> :fire: :fire: :fire:', style="bold green")
     console.log(":chipmunk:  Let's get started! :chipmunk:", style="bold yellow")
     for i in range(3):
         console.print("\t:chipmunk:🫡  Marching Chipmunks! :chipmunk:🫡", style="bold yellow")
 
-    # Read the command line for the configuration file, and possibly the input and output files
-    config_path, input_path, output_path, output_info_path = parse_arguments()
-
-    print(output_path, output_info_path, "ÑFDÑLAKDJFÑLS")
-
     # Create the configuration object, including the "loaded" parameters
     # If an input/output file is provided from the command line, it will overwrite the configuration file here
-    config = cf.Configurator.from_file(config_path) # Instance of the config class
-    if input_path:
-        config.set_value("Input", "input_data_file", value=input_path)
-        logging.info(f"Input file read from command line: {input_path}")
-    if output_path:
-        config.set_value("Output", "output_data_file", value=output_path)
-        logging.info(f"Output file read from command line: {output_path}")
-    if output_info_path:
-        config.set_value("Output", "output_info_file", value=output_info_path)
-        logging.info(f"Output info file read from command line: {output_info_path}")
+    config = cf.Configurator.from_file(args.config) # Instance of the config class
+    if args.input:
+        config.set_value("Input", "input_data_file", value=os.path.abspath(args.input))
+        logging.info(f"Input file read from command line: {args.input}")
+    if args.output:
+        config.set_value("Output", "output_data_file", value=os.path.abspath(args.output))
+        logging.info(f"Output file read from command line: {args.output}")
+    if args.info_output:
+        config.set_value("Output", "output_info_file", value=os.path.abspath(args.info_output))
+        logging.info(f"Output info file read from command line: {args.info_output}")
 
     # Get the list of stages to run and create the stage manager
     stage_names_list = config.get("Stages")
     verbosity_level = config.get("Output", "verbosity")
     stage_manager = StageManager(config, stage_names_list, logging_level=verbosity_level)
-    console.log(f"[bold yellow]Runing the following stages:")
+    console.log(f"[bold yellow]Running the following stages:")
     console.log(f"{stage_names_list}\n")
+
+    if args.check_config:
+        run_config_checks(config, stage_manager)
+        return
     
     # Create a table to display the simulation parameters
     table = gui.get_custom_table(config, "sim_parameters")
     console.log(table)
 
-    # Run this shit
+    # Run the configured stages.
     cumulative_output_data, cumulative_info_output_data, exception = stage_manager.run_stages()
 
     # Log some info into the "output_info" file
-    output_info_file = config.get("Output", "output_info_file")
+    output_info_file = config.resolve_path(config.get("Output", "output_info_file"))
     output_info_dict = {}
     output_info_dict['exception'] = exception
     output_info_dict['timestamp'] = f'{datetime.now()}'
-    output_info_dict['config_file_path'] = config_path
+    output_info_dict['config_file_path'] = config.config_path
     output_info_dict.update(cumulative_info_output_data)
     output_info_dict['config'] = config.get_dict()
+
+    output_info_dir = os.path.dirname(output_info_file)
+    if output_info_dir:
+        os.makedirs(output_info_dir, exist_ok=True)
 
     with open(output_info_file, 'w') as f:
         json.dump(output_info_dict, f, indent=2, cls=NpEncoder)
 
     console.log(f"[bold yellow] Written run info to: {output_info_file}")
 
-    exit()
+    return
 
 
     #print(final_sn_clusters[0])
@@ -418,5 +436,3 @@ if __name__ == '__main__':
 
 
     
-
-

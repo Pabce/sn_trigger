@@ -5,6 +5,7 @@ import numpy as np
 from stages import *
 from gui import console
 import gui
+import saver as sv
 
 AVAILABLE_STAGES = {
     "load_events": LoadEvents,
@@ -12,7 +13,6 @@ AVAILABLE_STAGES = {
     "cluster_feature_extraction": ClusterFeatureExtraction,
     "bdt_training": BDTTraining,
     "trigger_efficiency": TriggerEfficiency,
-    "wtf": None
 }
 
 class StageManager:
@@ -26,12 +26,15 @@ class StageManager:
         self.stage_name_list = stage_name_list
         self.initial_stage_name = stage_name_list[0]
         self.final_stage_name = stage_name_list[-1]
+        self.available_stages = AVAILABLE_STAGES
 
         # Assert that the stages are in the correct order, etc
         self.assert_order()
 
         self.stages_with_saved_output_data = self.config.get("Output", "stages_with_saved_output_data")
-        self.output_data_file = self.config.get("Output", "output_data_file")
+        if self.stages_with_saved_output_data == "None":
+            self.stages_with_saved_output_data = None
+        self.output_data_file = self.config.resolve_path_value(self.config.get("Output", "output_data_file"))
         self.error_behavior = self.config.get("Output", "error_behavior")
     
     def check_input(self):
@@ -40,7 +43,7 @@ class StageManager:
     
     def assert_order(self):
         # Check that the stages in the stage_list are in the correct order
-        available_stages_list = list(AVAILABLE_STAGES.keys())
+        available_stages_list = list(self.available_stages.keys())
         
         # First, are there any stages that are not in AVAILABLE_STAGES?
         for stage in self.stage_name_list:
@@ -62,7 +65,7 @@ class StageManager:
         last_stage_index = available_stages_list.index(self.stage_name_list[-1])
 
         for i in range(first_stage_index, last_stage_index):
-            if AVAILABLE_STAGES[available_stages_list[i]].IS_OPTIONAL:
+            if self.available_stages[available_stages_list[i]].IS_OPTIONAL:
                 continue
             
             if available_stages_list[i] not in self.stage_name_list:
@@ -91,14 +94,21 @@ class StageManager:
                     stage = stage_class(self.config, input_data=None, logging_level=self.logging_level)
                 else:
                     input_data_file = self.config.get("Input", "input_data_file")
-                    if input_data_file is None:
-                        logging.error("No input file provided. Required for stage {stage_name}.")
-                        raise ValueError("No input file provided. Required for stage {stage_name}.")
+                    if input_data_file in (None, "None"):
+                        logging.error(f"No input file provided. Required for stage {stage_name}.")
+                        raise ValueError(f"No input file provided. Required for stage {stage_name}.")
+                    input_data_file = self.config.resolve_path(input_data_file)
                     stage = stage_class.from_input_file(self.config, input_data_file, logging_level=self.logging_level)
                     cumulative_stage_output_data.update(stage.input_data)
 
             else:
-                input_data = {ri: cumulative_stage_output_data[ri] for ri in stage_class.REQUIRED_INPUTS}
+                required_inputs = stage_class.required_inputs(self.config)
+                missing_inputs = [ri for ri in required_inputs if ri not in cumulative_stage_output_data]
+                if missing_inputs:
+                    raise ValueError(
+                        f"Stage {stage_name} is missing required input data keys: {missing_inputs}"
+                    )
+                input_data = {ri: cumulative_stage_output_data[ri] for ri in required_inputs}
                 stage = stage_class(self.config, input_data=input_data, logging_level=self.logging_level)
             
             try:
@@ -136,12 +146,13 @@ class StageManager:
                     console.log(list(cumulative_stage_output_data.keys())) 
 
                     try:
-                        output_with_config.save(self.output_data_file[stage_name], data_type_str=f"{stage_name} output data")
+                        output_data_file = self.output_data_file[stage_name]
                     except TypeError:
-                        output_with_config.save(self.output_data_file, data_type_str=f"{stage_name} output data")
+                        output_data_file = self.output_data_file
+                    output_data_file = self.config.resolve_path(output_data_file)
+                    output_with_config.save(output_data_file, data_type_str=f"{stage_name} output data")
 
             stage.exit()
         
         
         return cumulative_stage_output_data, cumulative_stage_info_output_data, exception
-

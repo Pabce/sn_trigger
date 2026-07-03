@@ -1,0 +1,12 @@
+numpy
+scipy
+matplotlib
+seaborn
+scikit-learn
+uproot
+rich
+plotille
+mergedeep
+pyyaml
+numba
+pytest

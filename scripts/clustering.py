@@ -469,6 +469,9 @@ def group_compute_cluster_features(clusters, detector_type="VD", per_event=False
         cluster_list_per_event = clusters
 
     total_number_of_clusters = np.sum([len(cluster_list) for cluster_list in cluster_list_per_event])
+    if total_number_of_clusters == 0:
+        raise ValueError(f"No clusters found for {data_type_str}; cannot compute cluster features")
+
     feature_names = None
 
     status_fstring = f"[bold green]Computing features for {data_type_str} clusters"

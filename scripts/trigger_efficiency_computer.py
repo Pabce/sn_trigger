@@ -7,6 +7,7 @@ import itertools
 from itertools import repeat
 import copy
 import multiprocessing as mp
+import os
 
 import numpy as np
 import logging
@@ -31,6 +32,10 @@ class TriggerEfficiencyComputer:
         self.error_info = error_info
         self.classifier = classifier
         self.rw_weights = rw_weights
+        self.write_diagnostic_plots = self.config.get("Output", "write_diagnostic_plots", default=False)
+        self.diagnostic_plot_dir = self.config.resolve_path(
+            self.config.get("Output", "diagnostic_plot_dir", default="../temp_pics")
+        )
 
         # TODO: make logger per class instance!
         self.log = logging.getLogger(self.__class__.__name__)
@@ -146,49 +151,43 @@ class TriggerEfficiencyComputer:
             expected_clusters_in_time_window[sn_channel] = expected_event_number_in_time_window[sn_channel] * weighted_sn_cluster_average[sn_channel]
             console.log(f"Expected SN cluster number in time window (weighted) ({sn_channel}): {expected_clusters_in_time_window[sn_channel]}")
         
-        # Temporary debug plot FIX THIS
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-        
-        # CC subplot
-        cc_interacted_norm = interacted_spectrum["cc"] / np.sum(interacted_spectrum["cc"])
-        cc_spectrum_norm = supernova_spectrum["cc"].spectrum_values / np.sum(supernova_spectrum["cc"].spectrum_values)
-        # Get the mean of each spectra
-        cc_interacted_norm_mean = np.trapz(cc_interacted_norm * supernova_spectrum["cc"].energy_bin_centers, x=supernova_spectrum["cc"].energy_bin_centers) / np.trapz(cc_spectrum_norm, x=supernova_spectrum["cc"].energy_bin_centers)
-        cc_spectrum_norm_mean = np.trapz(cc_spectrum_norm * supernova_spectrum["cc"].energy_bin_centers, x=supernova_spectrum["cc"].energy_bin_centers) / np.trapz(cc_spectrum_norm, x=supernova_spectrum["cc"].energy_bin_centers)
-        # Add it as text to the plot
-        ax1.text(0.5, 0.5, f"Mean: {cc_interacted_norm_mean:.2f}", ha="center", va="center", transform=ax1.transAxes)
-        ax1.text(0.5, 0.4, f"Mean: {cc_spectrum_norm_mean:.2f}", ha="center", va="center", transform=ax1.transAxes)
-        ax1.plot(supernova_spectrum["cc"].energy_bins[:-1], cc_interacted_norm, linestyle="-", label="Interacted spectrum")
-        ax1.plot(supernova_spectrum["cc"].energy_bins[:-1], cc_spectrum_norm, linestyle=":", label="Supernova spectrum")
-        ax1.set_title("CC Channel")
-        # Add gridlines to the CC subplot
-        ax1.grid(True, linestyle='--', alpha=0.7)
-        ax1.set_xlabel("Energy (MeV)")
-        ax1.set_ylabel("Normalized Spectrum")
-        ax1.legend()
-        
-        if "es" in sn_channels:
-            # ES subplot
-            es_interacted_norm = interacted_spectrum["es"] / np.sum(interacted_spectrum["es"])
-            es_spectrum_norm = supernova_spectrum["es"].spectrum_values / np.sum(supernova_spectrum["es"].spectrum_values)
-            # Get the mean of each spectra
-            es_interacted_norm_mean = np.trapz(es_interacted_norm * supernova_spectrum["es"].energy_bin_centers, x=supernova_spectrum["es"].energy_bin_centers) / np.trapz(es_spectrum_norm, x=supernova_spectrum["es"].energy_bin_centers)
-            es_spectrum_norm_mean = np.trapz(es_spectrum_norm * supernova_spectrum["es"].energy_bin_centers, x=supernova_spectrum["es"].energy_bin_centers) / np.trapz(es_spectrum_norm, x=supernova_spectrum["es"].energy_bin_centers)
-            # Add it as text to the plot
-            ax2.text(0.5, 0.5, f"Mean: {es_interacted_norm_mean:.2f}", ha="center", va="center", transform=ax2.transAxes)
-            ax2.text(0.5, 0.4, f"Mean: {es_spectrum_norm_mean:.2f}", ha="center", va="center", transform=ax2.transAxes)
-            ax2.plot(supernova_spectrum["es"].energy_bins[:-1], es_interacted_norm, linestyle="-", label="Interacted spectrum")
-            ax2.plot(supernova_spectrum["es"].energy_bins[:-1], es_spectrum_norm, linestyle=":", label="Supernova spectrum")
-            ax2.set_title("ES Channel")
-            ax2.grid(True, linestyle='--', alpha=0.7)
-            ax2.set_xlabel("Energy (MeV)")
-            ax2.set_ylabel("Normalized Spectrum")
-            ax2.legend()
-        
-        plt.suptitle("Normalized Interacted Spectra")
-        plt.tight_layout()
-        # plt.savefig(f"temp_pics/interacted_spectra_cc_es.png")
-        # plt.close()
+        if self.write_diagnostic_plots:
+            os.makedirs(self.diagnostic_plot_dir, exist_ok=True)
+            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+
+            cc_interacted_norm = interacted_spectrum["cc"] / np.sum(interacted_spectrum["cc"])
+            cc_spectrum_norm = supernova_spectrum["cc"].spectrum_values / np.sum(supernova_spectrum["cc"].spectrum_values)
+            cc_interacted_norm_mean = np.trapz(cc_interacted_norm * supernova_spectrum["cc"].energy_bin_centers, x=supernova_spectrum["cc"].energy_bin_centers) / np.trapz(cc_spectrum_norm, x=supernova_spectrum["cc"].energy_bin_centers)
+            cc_spectrum_norm_mean = np.trapz(cc_spectrum_norm * supernova_spectrum["cc"].energy_bin_centers, x=supernova_spectrum["cc"].energy_bin_centers) / np.trapz(cc_spectrum_norm, x=supernova_spectrum["cc"].energy_bin_centers)
+            ax1.text(0.5, 0.5, f"Mean: {cc_interacted_norm_mean:.2f}", ha="center", va="center", transform=ax1.transAxes)
+            ax1.text(0.5, 0.4, f"Mean: {cc_spectrum_norm_mean:.2f}", ha="center", va="center", transform=ax1.transAxes)
+            ax1.plot(supernova_spectrum["cc"].energy_bins[:-1], cc_interacted_norm, linestyle="-", label="Interacted spectrum")
+            ax1.plot(supernova_spectrum["cc"].energy_bins[:-1], cc_spectrum_norm, linestyle=":", label="Supernova spectrum")
+            ax1.set_title("CC Channel")
+            ax1.grid(True, linestyle='--', alpha=0.7)
+            ax1.set_xlabel("Energy (MeV)")
+            ax1.set_ylabel("Normalized Spectrum")
+            ax1.legend()
+
+            if "es" in sn_channels:
+                es_interacted_norm = interacted_spectrum["es"] / np.sum(interacted_spectrum["es"])
+                es_spectrum_norm = supernova_spectrum["es"].spectrum_values / np.sum(supernova_spectrum["es"].spectrum_values)
+                es_interacted_norm_mean = np.trapz(es_interacted_norm * supernova_spectrum["es"].energy_bin_centers, x=supernova_spectrum["es"].energy_bin_centers) / np.trapz(es_spectrum_norm, x=supernova_spectrum["es"].energy_bin_centers)
+                es_spectrum_norm_mean = np.trapz(es_spectrum_norm * supernova_spectrum["es"].energy_bin_centers, x=supernova_spectrum["es"].energy_bin_centers) / np.trapz(es_spectrum_norm, x=supernova_spectrum["es"].energy_bin_centers)
+                ax2.text(0.5, 0.5, f"Mean: {es_interacted_norm_mean:.2f}", ha="center", va="center", transform=ax2.transAxes)
+                ax2.text(0.5, 0.4, f"Mean: {es_spectrum_norm_mean:.2f}", ha="center", va="center", transform=ax2.transAxes)
+                ax2.plot(supernova_spectrum["es"].energy_bins[:-1], es_interacted_norm, linestyle="-", label="Interacted spectrum")
+                ax2.plot(supernova_spectrum["es"].energy_bins[:-1], es_spectrum_norm, linestyle=":", label="Supernova spectrum")
+                ax2.set_title("ES Channel")
+                ax2.grid(True, linestyle='--', alpha=0.7)
+                ax2.set_xlabel("Energy (MeV)")
+                ax2.set_ylabel("Normalized Spectrum")
+                ax2.legend()
+
+            fig.suptitle("Normalized Interacted Spectra")
+            fig.tight_layout()
+            fig.savefig(os.path.join(self.diagnostic_plot_dir, "interacted_spectra_cc_es.png"))
+            plt.close(fig)
 
         # ---------------------------------------- Temporary bullshit ----------------------------------------
 
@@ -265,14 +264,16 @@ class TriggerEfficiencyComputer:
             if "es" in sn_channels:
                 sampled_sn_cluster_energies_dict["es"] = np.concatenate([sampled_sn_cluster_energies_list[i]["es"] for i in range(len(sampled_sn_cluster_energies_list))])
             # ---------------------------------------- Temporary plot ----------------------------------------
-            plt.figure()
-            hist, _, _ = plt.hist(sampled_sn_cluster_energies_dict["cc"], bins=np.linspace(0, 70, 70), density=True)
-            # Overlay the interacted spectrum, normalized to the same area above the energy_lower_limit
-            plt.stairs(interacted_spectrum["cc"] * np.max(hist) / np.max(interacted_spectrum["cc"]), 
-                     edges=supernova_spectrum["cc"].energy_bins, 
-                     linestyle="--", label="Interacted spectrum")
-            plt.legend()
-            plt.savefig(f"temp_pics/a_sampled_sn_cluster_energies_cc_overlay_{interaction_number}.png")
+            if self.write_diagnostic_plots:
+                os.makedirs(self.diagnostic_plot_dir, exist_ok=True)
+                fig, ax = plt.subplots()
+                hist, _, _ = ax.hist(sampled_sn_cluster_energies_dict["cc"], bins=np.linspace(0, 70, 70), density=True)
+                ax.stairs(interacted_spectrum["cc"] * np.max(hist) / np.max(interacted_spectrum["cc"]),
+                         edges=supernova_spectrum["cc"].energy_bins,
+                         linestyle="--", label="Interacted spectrum")
+                ax.legend()
+                fig.savefig(os.path.join(self.diagnostic_plot_dir, f"a_sampled_sn_cluster_energies_cc_overlay_{interaction_number}.png"))
+                plt.close(fig)
             # plt.close()
             # print(sampled_sn_cluster_energies_dict["cc"].shape, "CC SHAPE")
 
@@ -584,7 +585,6 @@ class TriggerEfficiencyComputer:
                                         multiplier=multiplier, error_info=self.error_info, weights=weights)
 
         return bdt_output_histogram
-
 
 
 

@@ -1,4 +1,5 @@
 import logging
+import os
 from abc import ABC, abstractmethod
 from datetime import datetime
 
@@ -22,6 +23,9 @@ import supernova_spectrum
 from supernova_spectrum import SupernovaSpectrum, weigh_by_supernova_spectrum
 
 class Stage(ABC):
+    IS_OPTIONAL = False
+    REQUIRED_INPUTS = []
+    OUTPUTS = []
 
     def __init__(self, config, input_data, input_data_file=None, logging_level=logging.INFO, stage_str=""):
         self.config = config
@@ -62,6 +66,10 @@ class Stage(ABC):
         # Check that the input data dictionary has all the required keys
         pass
 
+    @classmethod
+    def required_inputs(cls, config):
+        return cls.REQUIRED_INPUTS
+
     # TODO: Add some cleanup functionality
     def exit(self):
         console.log(f"[bold]------------------------------------------------------------")
@@ -73,6 +81,20 @@ class Stage(ABC):
 class LoadEvents(Stage):
     IS_OPTIONAL = False
     REQUIRED_INPUTS = []
+    OUTPUTS = [
+        'sn_hit_list_per_event',
+        'bg_hit_list_per_event',
+        'sn_info_per_event',
+        'bg_info_per_event',
+        'sn_eff_hit_list_per_event',
+        'sn_bdt_hit_list_per_event',
+        'sn_eff_info_per_event',
+        'bg_eff_info_per_event',
+        'sn_bdt_info_per_event',
+        'bg_bdt_info_per_event',
+        'bg_eff_hit_list_per_event',
+        'bg_bdt_hit_list_per_event',
+    ]
 
     def __init__(self, config, input_data, logging_level=logging.INFO):
         super().__init__(config, input_data, logging_level=logging_level, stage_str="LOAD_EVENTS")
@@ -177,6 +199,16 @@ class Clustering(Stage):
                         'bg_eff_hit_list_per_event', 
                         'sn_bdt_hit_list_per_event', 
                         'bg_bdt_hit_list_per_event']
+    OUTPUTS = [
+        'final_sn_eff_clusters',
+        'final_bg_eff_clusters',
+        'final_sn_bdt_clusters',
+        'final_bg_bdt_clusters',
+        'final_sn_eff_clusters_per_event',
+        'final_bg_eff_clusters_per_event',
+        'final_sn_bdt_clusters_per_event',
+        'final_bg_bdt_clusters_per_event',
+    ]
 
     def __init__(self, config, input_data, logging_level=logging.INFO):
         super().__init__(config, input_data, logging_level=logging_level, stage_str="CLUSTERING")
@@ -277,6 +309,18 @@ class ClusterFeatureExtraction(Stage):
                         'final_bg_eff_clusters_per_event',
                         'final_sn_bdt_clusters_per_event',
                         'final_bg_bdt_clusters_per_event']
+    OUTPUTS = [
+        'sn_eff_features_array',
+        'bg_eff_features_array',
+        'sn_bdt_features_array',
+        'bg_bdt_features_array',
+        'sn_eff_targets',
+        'bg_eff_targets',
+        'sn_bdt_targets',
+        'bg_bdt_targets',
+        'sn_eff_features_per_event',
+        'bg_eff_features_per_event',
+    ]
 
     def __init__(self, config, input_data, logging_level=logging.INFO):
         super().__init__(config, input_data, logging_level=logging_level, stage_str="CLUSTER_FEATURE_EXTRACTION")
@@ -372,6 +416,15 @@ class BDTTraining(Stage):
                         'bg_bdt_features_array',
                         'sn_bdt_targets',
                         'bg_bdt_targets']
+    OUTPUTS = [
+        'hist_boosted_tree',
+        'test_features',
+        'test_targets',
+        'test_score',
+        'train_features',
+        'train_targets',
+        'train_score',
+    ]
 
     def __init__(self, config, input_data, logging_level=logging.INFO):
         super().__init__(config, input_data, logging_level=logging_level, stage_str="BDT_TRAINING")
@@ -450,8 +503,7 @@ class BDTTraining(Stage):
 
 class TriggerEfficiency(Stage):
     IS_OPTIONAL = False
-    REQUIRED_INPUTS = ['hist_boosted_tree',
-                       'sn_eff_info_per_event',
+    REQUIRED_INPUTS = ['sn_eff_info_per_event',
                        'final_sn_eff_clusters',
                        'final_bg_eff_clusters',
                        'final_sn_eff_clusters_per_event',
@@ -460,10 +512,33 @@ class TriggerEfficiency(Stage):
                        'bg_eff_features_array',
                        'sn_eff_features_per_event',
                        'bg_eff_features_per_event']
+    OUTPUTS = [
+        'trigger_efficiencies',
+        'chi_squared_statistics',
+        'p_values',
+        'expected_bg_histogram',
+        'expected_bg_histogram_variations',
+    ]
+
+    @classmethod
+    def required_inputs(cls, config):
+        required_inputs = list(cls.REQUIRED_INPUTS)
+        trigger_config = config.get('Simulation', 'trigger_efficiency')
+        statistical_info = trigger_config['statistical_info']
+        histogram_variable = statistical_info['histogram_variable']
+        use_classifier = trigger_config['use_classifier']
+        if histogram_variable == 'bdt_output' or (histogram_variable == 'hit_multiplicity' and use_classifier):
+            required_inputs.insert(0, 'hist_boosted_tree')
+        return required_inputs
 
     def __init__(self, config, input_data, logging_level=logging.INFO):
         super().__init__(config, input_data, logging_level=logging_level, stage_str="TRIGGER_EFFICIENCY")
         self.log = logging.getLogger(self.__class__.__name__)
+
+        self.write_diagnostic_plots = self.config.get("Output", "write_diagnostic_plots", default=False)
+        self.diagnostic_plot_dir = self.config.resolve_path(
+            self.config.get("Output", "diagnostic_plot_dir", default="../temp_pics")
+        )
 
         self.setup_supernova_spectra()
         self.setup_cross_sections()
@@ -501,7 +576,7 @@ class TriggerEfficiency(Stage):
         # 4 -> lepton momentum, 5 -> lepton dcosx, 6 -> lepton dcosy, 7 -> lepton dcosz, 0 -> neutrino energy
         sn_eff_info_per_event = self.input_data['sn_eff_info_per_event']
 
-        base_path = 'marley_reaction_files'
+        base_path = self.config.resolve_path('marley_reaction_files')
         reaction_file_list_superallowed = [f"{base_path}/ve40ArCC_Bhattacharya2009-2.react"]
         reaction_file_list_discrete_only = [f"{base_path}/ve40ArCC_Bhattacharya2009-Discrete.react"]
         reaction_file_list_continuum_only = [f"{base_path}/ve40ArCC_HF-CRPA.react"]
@@ -725,12 +800,15 @@ class TriggerEfficiency(Stage):
         weights[u_mask] = weights_continuum
 
         # Plot the weights
-        fig, ax = plt.subplots()
-        ax.scatter(e_nu, weights, label="New / Old", s=1)
-        ax.set_xlabel("Energy (MeV)")
-        ax.set_ylabel("Ratio")
-        ax.set_ylim(0, 25)
-        plt.savefig("temp_pics/reweighting_combined.png")
+        if self.write_diagnostic_plots:
+            os.makedirs(self.diagnostic_plot_dir, exist_ok=True)
+            fig, ax = plt.subplots()
+            ax.scatter(e_nu, weights, label="New / Old", s=1)
+            ax.set_xlabel("Energy (MeV)")
+            ax.set_ylabel("Ratio")
+            ax.set_ylim(0, 25)
+            fig.savefig(os.path.join(self.diagnostic_plot_dir, "reweighting_combined.png"))
+            plt.close(fig)
 
         # Do a cut?
         weights_max = 25
@@ -768,12 +846,31 @@ class TriggerEfficiency(Stage):
                 pinching_parameters = spectrum.get("pinching_parameters")
                 interaction_number_10kpc = spectrum.get("interaction_number_10kpc")
                 label = spectrum.get("label")
-                supernova_spectra.append( SupernovaSpectrum.from_pinched_spectrum(**pinching_parameters,
-                                                interaction_number_10kpc=interaction_number_10kpc, time_profile=time_profile,
-                                                parameters={"model_name": label}) )
+                spectrum_by_channel = SupernovaSpectrum.from_pinched_spectrum(
+                    **pinching_parameters,
+                    interaction_number_10kpc=interaction_number_10kpc,
+                    time_profile=time_profile,
+                    parameters={"model_name": label},
+                )
+                if isinstance(spectrum_by_channel, SupernovaSpectrum):
+                    if len(sn_channels) != 1:
+                        raise ValueError(
+                            "Pinching spectra with scalar interaction_number_10kpc are only supported for one SN channel."
+                        )
+                    spectrum_by_channel = {sn_channels[0]: spectrum_by_channel}
+                missing_channels = [channel for channel in sn_channels if channel not in spectrum_by_channel]
+                if missing_channels:
+                    raise ValueError(f"Supernova spectrum is missing channels: {missing_channels}")
+                supernova_spectra.append(spectrum_by_channel)
             elif spectrum_type == "model_name":
                 model_name = spectrum.get("model_name")
-                supernova_spectra.append( SupernovaSpectrum.from_model_name(model_name, time_profile=time_profile) )
+                if len(sn_channels) != 1:
+                    raise ValueError(
+                        "spec_type 'model_name' is only supported for a single SN channel until channel-specific interaction numbers are defined."
+                    )
+                supernova_spectra.append(
+                    {sn_channels[0]: SupernovaSpectrum.from_model_name(model_name, time_profile=time_profile)}
+                )
             else:
                 raise ValueError(f"Invalid supernova spectrum type: {spectrum_type}")
         
@@ -781,9 +878,11 @@ class TriggerEfficiency(Stage):
     
     def setup_cross_sections(self):
         # Get the CC cross-section file
-        cross_section_cc_file = self.config.get('Simulation', 'trigger_efficiency', 'physics', 'cross_section_cc_file')
+        cross_section_cc_file = self.config.resolve_path(
+            self.config.get('Simulation', 'trigger_efficiency', 'physics', 'cross_section_cc_file')
+        )
         # For now, we used a fixed ES cross-section
-        cross_section_es_file = "../cross-sections/xsec_sg_es_total.txt"
+        cross_section_es_file = self.config.resolve_path("../cross-sections/xsec_sg_es_total.txt")
         # TODO: hack to get the SN channels
         sn_channels = self.config.get("Simulation", "load_events", "sn_channels")
         
@@ -832,8 +931,16 @@ class TriggerEfficiency(Stage):
         statistical_info = self.config.get('Simulation', 'trigger_efficiency', 'statistical_info')
         number_of_tests = self.config.get('Simulation', 'trigger_efficiency', 'number_of_tests')
 
+        histogram_variable = statistical_info['histogram_variable']
+        if histogram_variable == 'bdt_output' and not use_classifier:
+            raise ValueError("histogram_variable 'bdt_output' requires use_classifier: true")
+        if histogram_variable not in ('bdt_output', 'hit_multiplicity'):
+            raise ValueError(f"Unsupported histogram_variable: {histogram_variable}")
+
         # INPUT READS -----------------------------------------------
-        hist_boosted_tree = self.input_data['hist_boosted_tree']
+        hist_boosted_tree = self.input_data.get('hist_boosted_tree')
+        if (histogram_variable == 'bdt_output' or (histogram_variable == 'hit_multiplicity' and use_classifier)) and hist_boosted_tree is None:
+            raise ValueError("Trigger efficiency configuration requires hist_boosted_tree, but it is missing from input data")
         sn_eff_info_per_event = self.input_data['sn_eff_info_per_event']
         final_sn_eff_clusters = self.input_data['final_sn_eff_clusters']
         final_bg_eff_clusters = self.input_data['final_bg_eff_clusters']
@@ -1108,5 +1215,3 @@ class TriggerEfficiency(Stage):
         }
 
         return self.output_data, self.info_output_data
-
-

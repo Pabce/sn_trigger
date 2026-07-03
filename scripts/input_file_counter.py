@@ -14,10 +14,12 @@ import data_loader as dl
 # }
 
 # Read the command line for the configuration file, and possibly the input and output files
-config_path, input_path, output_path, output_info_path = parse_arguments()
+args = parse_arguments()
+if args.check_config:
+    raise ValueError("--check-config is only supported by scripts/hit_stat.py")
 
 # Create the configuration object, including the "loaded" parameters
-config = cf.Configurator.from_file(config_path, logging_level=logging.ERROR) # Instance of the config class
+config = cf.Configurator.from_file(args.config, logging_level=logging.ERROR) # Instance of the config class
 
 # Create a LoadEvents object
 # load_events_stage = LoadEvents(config, input_data=None, logging_level=logging.WARNING)

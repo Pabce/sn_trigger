@@ -1,5 +1,6 @@
 import pickle
 import logging
+import os
 
 class DataWithConfig:
     def __init__(self, data, config, logging_level=logging.INFO):
@@ -17,7 +18,9 @@ class DataWithConfig:
             return data_with_config
 
     def save(self, file_name, data_type_str="data"):
+        output_dir = os.path.dirname(file_name)
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
         with open(file_name, "wb") as file:
             pickle.dump(self, file)
         self.logger.info(f"Saved {data_type_str} to file: {file_name}")
-

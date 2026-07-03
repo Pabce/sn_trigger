@@ -22,6 +22,8 @@ Output:
   # (must be a single file if stages_with_saved_output is set to "last", else a dictionary with keys as stage names)
   output_data_file: ../pickle_outputs/trigger_output_hd.pkl # Overrideable by the command line (only if stages_with_saved_output is set to "last")
   output_info_file: ../info_outputs/trigger_info_hd.dat
+  write_diagnostic_plots: false
+  diagnostic_plot_dir: ../temp_pics
 
   error_behavior: kill # "graceful" or "kill"
 
