@@ -24,6 +24,31 @@ import classifier as cl
 from enhanced_histogram import EnhancedHistogram as ehistogram
 
 
+def merge_histogram_columns(rows, old_bins, new_bins):
+    """
+    Merge the columns (bins) of a stack of histograms from old_bins to new_bins,
+    where the new bin edges must be a subset of the old bin edges. Used to keep
+    observed histograms and BG histogram variations on a common binning after
+    rebunching.
+    """
+    rows = np.asarray(rows)
+    old_bins = np.asarray(old_bins)
+    new_bins = np.asarray(new_bins)
+
+    if not np.all(np.isin(new_bins, old_bins)):
+        raise ValueError("New bin edges must be a subset of the old bin edges")
+
+    old_bin_centers = (old_bins[:-1] + old_bins[1:]) / 2
+    new_indices = np.searchsorted(new_bins, old_bin_centers, side='right') - 1
+    new_indices = np.clip(new_indices, 0, len(new_bins) - 2)
+
+    merged = np.zeros((rows.shape[0], len(new_bins) - 1))
+    for old_index, new_index in enumerate(new_indices):
+        merged[:, new_index] += rows[:, old_index]
+
+    return merged
+
+
 class TriggerEfficiencyComputer:
 
     def __init__(self, config, statistical_info, error_info=None, classifier=None, rw_weights=None, logging_level=logging.INFO):
@@ -450,40 +475,52 @@ class TriggerEfficiencyComputer:
 
             return success, chi_squared_statistic, p_value, 0, 0, sampled_sn_cluster_energies_per_channel
 
-        # Compute the signal histogram
-        # We don't bunch here, only when we sum the SN and BG histograms
-        # TODO: TEMPORARILY we bunch here because the expected BG histogram variations are bunched
-        # (bins=expected_bg_hist.bins is the correct implementation)
+        # Compute the signal histogram directly on the bunched binning of the expected BG histogram,
+        # so it can be added to the sampled BG counts (and to the BG histogram variations, which are
+        # stored on the bunched binning).
         sampled_sn_histogram = self.compute_histogram(
-            sampled_sn_clusters, sampled_sn_cluster_features, bins=expected_bg_hist.bunched_bins, 
+            sampled_sn_clusters, sampled_sn_cluster_features, bins=expected_bg_hist.bunched_bins,
             bunch_threshold=None, multiplier=1.0)
-        
-        #print(sampled_sn_histogram.values.shape, sampled_bg_histogram_values.shape, "ñasdkfhjasñfk")
-        
+
         # Before we can add the sampled SN and BG histograms, we need to make sure they have the same size.
         # Compute the observed histogram with the same binning as the expected BG histogram
         bunch_threshold = self.statistical_info.get("histogram_bunch_threshold")
 
-
-        #print(len(expected_bg_hist.bins), len(expected_bg_hist.bunched_bins), len(sampled_sn_histogram.values), len(sampled_sn_histogram.bunched_values),
-         #      len(sampled_bg_histogram_values), sampled_bg_histogram_values.shape)
         observed_histogram = ehistogram(values=sampled_sn_histogram.bunched_values + sampled_bg_histogram_values.astype(int),
                                         bins=expected_bg_hist.bunched_bins, bunched_bins=expected_bg_hist.bunched_bins)
 
         # In most cases, the observed histogram will have all entries above the bunch threshold.
-        # However, for the cases it doesn't, we need to rebunch it *and* the expected BG histogram, in order to compare them.
+        # For the cases it doesn't, we can optionally rebunch it *and* the expected BG/SN-shape histograms
+        # (and the BG histogram variations, merged with the same bin mapping), so all statistical inputs
+        # stay on a common binning. Off by default: the expected BG histogram is already bunched at the
+        # threshold, so this only matters for downward observed fluctuations.
+        rebunch_observed = self.statistical_info.get("rebunch_observed", False)
+        if rebunch_observed:
+            observed_values = observed_histogram.bunched_values
+            # With BG variations the observed values are a (n_variations, n_bins) stack. To keep a single
+            # common binning, the merge decision is taken on the per-bin minimum over variations: if the
+            # merged minima are above the threshold, every individual variation row is too.
+            reference_values = observed_values if observed_values.ndim == 1 else np.min(observed_values, axis=0)
 
-        # SKIP UNTIL WE SORT THE VARIATIONS 
-        # TODO: restore this
-        # if np.any(observed_histogram.bunched_values < bunch_threshold):
-        #     # Bunch the observed histogram
-        #     observed_histogram.rebunch(bunch_threshold=bunch_threshold)
-        #     # Bunch the expected BG histogram
-        #     expected_bg_hist.rebunch(new_bins=observed_histogram.bunched_bins)
-        #     self.log.debug("[yellow]Rebunching observed and expected BG histograms...", extra={"markup": True})
-        #     # Bunch the expected SN shape histogram
-        #     expected_sn_shape_hist.rebunch(new_bins=observed_histogram.bunched_bins)
-        #     self.log.debug("[yellow]Rebunching expected SN shape histogram...", extra={"markup": True})
+            if np.any(reference_values < bunch_threshold):
+                old_bins = np.asarray(observed_histogram.bunched_bins)
+                reference_histogram = ehistogram(values=reference_values, bins=old_bins, bunched_bins=old_bins)
+                reference_histogram.rebunch(bunch_threshold=bunch_threshold)
+                new_bins = np.asarray(reference_histogram.bunched_bins)
+
+                merged_observed = merge_histogram_columns(np.atleast_2d(observed_values), old_bins, new_bins)
+                if observed_values.ndim == 1:
+                    merged_observed = merged_observed[0]
+                observed_histogram = ehistogram(values=merged_observed, bins=new_bins, bunched_bins=new_bins)
+
+                expected_bg_hist.rebunch(new_bins=new_bins)
+                expected_sn_shape_hist.rebunch(new_bins=new_bins)
+                if expected_bg_hist_variations is not None:
+                    expected_bg_hist_variations = merge_histogram_columns(
+                        expected_bg_hist_variations, old_bins, new_bins)
+
+                self.log.debug("[yellow]Rebunched observed, expected BG and expected SN shape histograms "
+                               f"from {len(old_bins) - 1} to {len(new_bins) - 1} bins", extra={"markup": True})
 
 
         # Compute the chi squared statistic

@@ -147,6 +147,9 @@ Simulation:
       histogram_variable: bdt_output # hit_multiplicity, bdt_output (only valid if using BDT), naive_count
       statistical_method: log_likelihood_ratio # pearson_chi_squared, cash, log_likelihood_ratio
       histogram_bunch_threshold: 12.0 # THIS SHOULD BE VARIED BY VARIABLE/METHOD!
+      # Rebunch observed histograms (and the expected BG/SN-shape histograms and BG variations,
+      # with the same bin merging) when any observed entry falls below the bunch threshold
+      rebunch_observed: false
       classifier_threshold: 0.5 # Will only be used if histogram_variable is hit_multiplicity and use_classifier is True
       use_bg_variations: 1 # False or int (number of variations). This will generate variations of the BG histograms based of the fact that BG is estimated from finite MC samples.
       # Note: in practice always use int pls (just use 1 for False)

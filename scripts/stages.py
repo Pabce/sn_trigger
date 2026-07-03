@@ -976,8 +976,10 @@ class TriggerEfficiency(Stage):
         console.log(f"Number of BG clusters: {len(final_bg_eff_clusters)}")
         console.log(f"Number of BG events: {len(bg_eff_features_per_event)}, {len(final_bg_eff_clusters_per_event)}")
         
-        # Get the corrected TPC size, including the correction factor and the SN event multiplier
-        corrected_tpc_size = true_tpc_size * tpc_size_correction_factor * sn_event_multiplier
+        # Get the corrected TPC size, including the SN event multiplier.
+        # true_tpc_size already includes the TPC size correction factor (see the config reads above),
+        # so it must not be applied again here.
+        corrected_tpc_size = true_tpc_size * sn_event_multiplier
         
         # Create the trigger efficiency computer object
         trigger_eff_computer = tec.TriggerEfficiencyComputer(self.config, logging_level=self.logging_level, 
